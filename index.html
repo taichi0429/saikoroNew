@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>サイコロ集計アプリ - 完成版</title>
+    <!-- Tailwind CSS (UI) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js (グラフ) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* 入力時に少しボタンが沈む演出 */
+        button:active { transform: scale(0.95); }
+        /* グラフの高さを確保 */
+        .chart-container { position: relative; height: 45vh; min-height: 300px; width: 100%; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen p-1 md:p-3 text-slate-800">
+
+    <!-- 左右の余白を最小限にしつつ、最大幅を広く設定 (max-w-7xl) -->
+    <div class="max-w-7xl mx-auto">
+        
+        <div class="bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-200">
+            <!-- ヘッダー -->
+            <div class="bg-indigo-700 py-3 px-4 text-white flex justify-between items-center">
+                <h1 class="text-lg md:text-2xl font-bold flex items-center gap-2">
+                    <span>🎲</span> 実物サイコロ集計
+                </h1>
+                <div class="text-right">
+                    <span class="text-xs opacity-80 block">総試行回数</span>
+                    <span id="totalRollsHead" class="text-xl font-black">0</span>回
+                </div>
+            </div>
+
+            <div class="p-2 md:p-5">
+                <!-- 上段：コントロールパネル -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-6">
+                    
+                    <!-- 手入力エリア (4/12幅) -->
+                    <div class="lg:col-span-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                        <label class="block text-sm font-bold text-slate-600 mb-2">合計値を入力してEnter</label>
+                        <div class="flex gap-2">
+                            <input type="number" id="sumInput" min="2" max="12" placeholder="2-12"
+                                class="w-full text-3xl border-2 border-indigo-200 rounded-lg px-4 py-2 focus:border-indigo-600 focus:outline-none transition text-center font-bold">
+                            <button onclick="addFromInput()" 
+                                class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-bold transition">
+                                記録
+                            </button>
+                        </div>
+                        <div class="mt-4 flex justify-between items-center">
+                            <button onclick="resetData()" class="text-red-500 hover:text-red-700 text-xs font-bold flex items-center gap-1 transition">
+                                🗑 データをリセット
+                            </button>
+                            <span id="lastInputHint" class="text-xs text-indigo-500 font-bold italic"></span>
+                        </div>
+                    </div>
+
+                    <!-- クイック入力ボタン (8/12幅) -->
+                    <div class="lg:col-span-8 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                        <label class="block text-sm font-bold text-slate-600 mb-2">ボタンをタップで記録</label>
+                        <div class="grid grid-cols-6 sm:grid-cols-11 gap-1.5">
+                            <!-- 2〜12のボタンを生成 -->
+                            <script>
+                                for(let i=2; i<=12; i++) {
+                                    let color = (i === 7) ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-300 bg-white';
+                                    document.write(`
+                                        <button onclick="recordSum(${i})" 
+                                            class="border-2 ${color} hover:shadow-md py-3 rounded-lg font-black text-xl transition-all">
+                                            ${i}
+                                        </button>
+                                    `);
+                                }
+                            </script>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 中段：グラフ表示エリア (左右いっぱいに表示) -->
+                <div class="chart-container mb-6 bg-white p-2 rounded-lg border border-slate-100">
+                    <canvas id="diceChart"></canvas>
+                </div>
+
+                <!-- 下段：統計テーブル -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left border-collapse">
+                        <thead class="bg-slate-800 text-white">
+                            <tr>
+                                <th class="p-2 border border-slate-700 text-center">合計値</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">2</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">3</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">4</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">5</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">6</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl bg-indigo-600">7</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">8</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">9</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">10</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">11</th>
+                                <th class="p-2 border border-slate-700 text-center text-xl">12</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableRowCounts">
+                            <!-- JSで更新 -->
+                        </tbody>
+                        <tbody id="tableRowPercents" class="bg-slate-50 text-slate-500">
+                            <!-- JSで更新 -->
+                        </tbody>
+                    </table>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 状態管理
+        let counts = new Array(11).fill(0);
+        let totalCount = 0;
+
+        // Chart.js 初期化
+        const ctx = document.getElementById('diceChart').getContext('2d');
+        const diceChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
+                datasets: [{
+                    label: '出現回数',
+                    data: counts,
+                    backgroundColor: (context) => {
+                        const index = context.dataIndex;
+                        return index === 5 ? 'rgba(79, 70, 229, 0.8)' : 'rgba(148, 163, 184, 0.6)';
+                    },
+                    borderColor: (context) => {
+                        const index = context.dataIndex;
+                        return index === 5 ? 'rgba(79, 70, 229, 1)' : 'rgba(148, 163, 184, 1)';
+                    },
+                    borderWidth: 2,
+                    borderRadius: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true, ticks: { stepSize: 1, font: { weight: 'bold' } } },
+                    x: { ticks: { font: { size: 16, weight: 'bold' } }, grid: { display: false } }
+                }
+            }
+        });
+
+        function addFromInput() {
+            const input = document.getElementById('sumInput');
+            const val = parseInt(input.value);
+            if (val >= 2 && val <= 12) {
+                recordSum(val);
+                input.value = '';
+                input.focus();
+            } else {
+                alert('2〜12の数値を入力してください');
+            }
+        }
+
+        function recordSum(sum) {
+            counts[sum - 2]++;
+            totalCount++;
+            document.getElementById('lastInputHint').textContent = `前回追加: ${sum}`;
+            updateUI();
+        }
+
+        function updateUI() {
+            // ヘッダー合計更新
+            document.getElementById('totalRollsHead').textContent = totalCount;
+
+            // グラフ更新
+            diceChart.data.datasets[0].data = [...counts];
+            diceChart.update();
+
+            // 横長テーブルの更新
+            const rowCounts = document.getElementById('tableRowCounts');
+            const rowPercents = document.getElementById('tableRowPercents');
+
+            let htmlCounts = `<td class="p-2 border font-bold bg-slate-100">回数</td>`;
+            let htmlPercents = `<td class="p-2 border font-bold bg-slate-100 text-slate-700">比率</td>`;
+
+            counts.forEach((count, i) => {
+                const p = totalCount === 0 ? 0 : ((count / totalCount) * 100).toFixed(1);
+                const bg = (i === 5) ? 'bg-indigo-50 font-black text-indigo-700' : 'bg-white';
+                htmlCounts += `<td class="p-2 border text-center text-lg ${bg}">${count}</td>`;
+                htmlPercents += `<td class="p-2 border text-center text-xs ${bg}">${p}%</td>`;
+            });
+
+            rowCounts.innerHTML = htmlCounts;
+            rowPercents.innerHTML = htmlPercents;
+        }
+
+        function resetData() {
+            if (confirm('すべてのデータをリセットしますか？')) {
+                counts = new Array(11).fill(0);
+                totalCount = 0;
+                document.getElementById('lastInputHint').textContent = '';
+                updateUI();
+            }
+        }
+
+        // Enterキー対応
+        document.getElementById('sumInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addFromInput();
+        });
+
+        // 初回描画
+        updateUI();
+    </script>
+</body>
+</html>
